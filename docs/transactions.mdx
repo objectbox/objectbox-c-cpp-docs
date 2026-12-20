@@ -24,7 +24,7 @@ import { TechnicalArticleSchema } from '@site/src/components/Schema';
   description="The ObjectBox database is transactional and fully ACID compliant. ObjectBox gives developers Multiversion concurrency control (MVCC) semantics."
   url="https://cpp.objectbox.io/transactions"
   datePublished="2025-07-21"
-  dateModified="2025-07-22"
+  dateModified="2026-12-20"
 />
 
 # Transactions
@@ -46,7 +46,7 @@ Understanding the transaction basics can help you to make your app more consiste
 
 ### Explicit transactions
 
-An implicit transaction is a transaction that is started automatically. An explicit one is started by a call to `store.tx()/obx_txn_write(store)`and is active until marked successful or aborted. By default, all Box operations run in implicit transactions unless an explicit transaction is in progress on the same thread. In the latter case, multiple operations share the (explicit) transaction. This means:
+An implicit transaction is a transaction that is started automatically. An explicit one is started by a call to `store.txWrite()/obx_txn_write(store)` and is active until marked successful or aborted. By default, all Box operations run in implicit transactions unless an explicit transaction is in progress on the same thread. In the latter case, multiple operations share the (explicit) transaction. This means:
 
 :::info
 With explicit transactions, you control the transaction boundary. You can use this to improve efficiency and consistency in your app.
@@ -75,7 +75,7 @@ tx.success();
 <TabItem value="c" label="C">
 
 ```c
-OBX_txn* tx = obx_txn_write(store);
+OBX_txn* txn = obx_txn_write(store);
 for (int i = 1000000; i > 0; i--) {
     ... flatbuffers serialization here, producing data & size variables ...
     obx_box_put_object(box, data, size, OBXPutMode_PUT);
@@ -97,6 +97,45 @@ Committing a transaction involves syncing data to physical storage, which is a r
 In ObjectBox, read transactions are very cheap. Unlike write transactions, there is no commit and thus no expensive sync to the file system. Operations like `get` , `count` , and queries run inside an implicit read transaction if they are not called when already inside an explicit transaction (read or write). Note that it is illegal to `put` (or do any other write operation) when inside a read transaction.
 
 While read transactions are cheaper than write transactions, there is still some overhead to start one. Thus, for a high number of reads (e.g. hundreds, in a loop), you can improve performance by grouping those reads in a single read transaction (see explicit transactions above).
+
+### Nested transactions
+
+A function that starts an explicit transaction may get called while another transaction of the same store is already active in that thread. That is fine: transactions can be nested. However, only the outermost one, the top level transaction, is a transaction on the database level:
+
+* Data is committed when the top level transaction is marked successful, and only if all write transactions nested in it were marked successful too.
+* A read transaction nested in a write transaction stays read-only.
+* A write transaction cannot be started inside a read transaction.
+
+Since version 6.0.0-rc2, you can ask a transaction which kind it is, e.g. to know if marking it successful commits the data:
+
+<Tabs>
+<TabItem value="cpp" label="C++">
+
+```cpp
+obx::Transaction tx = store.txWrite();
+box.put(user);
+if (tx.isTopLevel()) {
+    // success() commits; in a nested transaction, the outermost one does
+}
+bool readOnly = tx.isReadOnly(); // false: created as a write transaction
+tx.success();
+```
+
+</TabItem>
+<TabItem value="c" label="C">
+
+```c
+OBX_txn* txn = obx_txn_write(store);
+// ... put objects ...
+if (obx_txn_is_top_level(txn)) {
+    // obx_txn_success() commits; in a nested transaction, the outermost one does
+}
+bool read_only = obx_txn_is_read_only(txn); // false: created via obx_txn_write()
+obx_txn_success(txn);
+```
+
+</TabItem>
+</Tabs>
 
 ### Multiversion concurrency
 

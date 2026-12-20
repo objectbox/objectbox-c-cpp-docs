@@ -102,6 +102,8 @@ OBX_bytes_array* bytes_array = obx_query_find(query);
 </TabItem>
 </Tabs>
 
+In C++, `find()` returns the objects and `findUniquePtrs()` returns them as `std::unique_ptr`s. If the query fails, both throw an exception derived from `obx::Exception` (before version 6.0.0-rc2, they returned an empty or incomplete result).
+
 ## Reusing queries and parameters
 
 If you frequently run a `Query` you should cache the `Query` object and re-use it. To make a `Query` more reusable you can change the values, or query parameters, of each condition you added even after the `Query` is built. Let's see how.
@@ -269,6 +271,69 @@ Note: the returned array of property values is **not in any particular order**, 
 ### Handling null values
 
 **By default, null values are not returned** (they're skipped)**.** However, you can specify a replacement value to return if a property is null as the second argument to the `obx_query_prop_find_*()` functions.
+
+## Ignoring an index
+
+A condition on an indexed property looks up its matches in the index. That is fast if few objects match. For a broad condition, one that matches a large share of all objects, it is the slow way: collecting the IDs of all matches from the index takes longer than checking the condition for each object the query visits.
+
+For such a condition, a query hint makes the query check the objects instead of using the index (since version 6.0.0-rc2). Add it right after the condition it is meant for. In this example, `User` has an indexed integer property `status`, and most users have the status `1`:
+
+<Tabs>
+<TabItem value="cpp" label="C++">
+
+```cpp
+QueryBuilder<User> qb = box.query(User_::status.equals(1));
+qb.ignoreIndex(); // applies to the condition added last
+Query<User> query = qb.build();
+std::vector<User> users = query.find();
+```
+
+</TabItem>
+<TabItem value="c" label="C">
+
+```c
+OBX_query_builder* qb = obx_query_builder(store, User_ENTITY_ID);
+obx_qb_equals_int(qb, User_PROP_ID_status, 1);
+obx_qb_ignore_index(qb); // applies to the condition added just before
+OBX_query* query = obx_query(qb);
+```
+
+</TabItem>
+</Tabs>
+
+The hint only changes how the query runs: it finds the same objects with and without it.
+
+A built query can switch the hint on and off, e.g. depending on the value it runs with:
+
+<Tabs>
+<TabItem value="cpp" label="C++">
+
+```cpp
+// Only few users have the status 3: use the index again
+query.setParameter(User_::status, 3);
+query.setParameterIgnoreIndex(User_::status, false);
+```
+
+</TabItem>
+<TabItem value="c" label="C">
+
+```c
+// Only few users have the status 3: use the index again
+obx_query_param_int(query, User_ENTITY_ID, User_PROP_ID_status, 3);
+obx_query_param_ignore_index(query, User_ENTITY_ID, User_PROP_ID_status, false);
+```
+
+For a condition with an alias, use `obx_query_param_alias_ignore_index()`.
+
+</TabItem>
+</Tabs>
+
+When to use it, and when not:
+
+* It pays off most for a broad condition that filters a nearest neighbor (vector) search: the condition is then only checked for the objects that the vector search visits. In one of our tests with 100,000 objects, a search with an indexed filter matching all of them took 33 times as long as the search without a filter; with the hint, it took 1.6 times as long.
+* Do not use it for narrow conditions (few matches): those are better served by the index.
+* It has no effect if the property has no index, and for conditions combined with "any" (OR).
+* A nearest neighbor condition always needs its index: the hint is an error there.
 
 ## Other query features
 
