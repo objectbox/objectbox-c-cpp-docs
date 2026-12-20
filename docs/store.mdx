@@ -24,7 +24,7 @@ import { TechnicalArticleSchema } from '@site/src/components/Schema';
   description="The 'Store' is typically your first touching point with the ObjectBox API. It represents a database you can open and get further API object to interact with it."
   url="https://cpp.objectbox.io/store"
   datePublished="2025-07-21"
-  dateModified="2025-07-22"
+  dateModified="2026-12-20"
 />
 
 # Store
@@ -149,7 +149,7 @@ obx::Store store(options);
 
 ```c
 OBX_store_options* opt = obx_opt();
-obx_opt_readonly(opt, true);
+obx_opt_read_only(opt, true);
 obx_opt_use_previous_commit(opt, true);
 obx_store_open(opt);
 ```
